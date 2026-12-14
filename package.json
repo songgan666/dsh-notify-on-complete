@@ -21,11 +21,14 @@
   "type": "module",
   "license": "MIT",
   "author": "Luozy",
+  "contributors": [
+    { "name": "songgan666", "url": "https://github.com/songgan666" }
+  ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/pitetow/dsh-notify-on-complete"
+    "url": "https://github.com/songgan666/dsh-notify-on-complete"
   },
-  "homepage": "https://github.com/pitetow/dsh-notify-on-complete#readme",
+  "homepage": "https://github.com/songgan666/dsh-notify-on-complete#readme",
   "publishConfig": {
     "access": "public"
   },
@@ -45,7 +48,7 @@
   "dsh": {
     "category": "extension",
     "displayName": "运行完成通知",
-    "image": "https://raw.githubusercontent.com/pitetow/dsh-notify-on-complete/main/assets/notify-cover.jpg",
+    "image": "https://raw.githubusercontent.com/songgan666/dsh-notify-on-complete/main/assets/notify-cover.jpg",
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

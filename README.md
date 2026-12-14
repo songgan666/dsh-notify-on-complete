@@ -8,6 +8,8 @@ DeepSeek Harness（`dsh`）桌面通知插件：运行结束时向系统发送�
 
 > Author: [Luozy](https://github.com/pitetow) · License: [MIT](LICENSE) · 中文文档：[README.zh.md](README.zh.md)
 
+> **Attribution / 来源与声明**: This repository ([songgan666/dsh-notify-on-complete](https://github.com/songgan666/dsh-notify-on-complete)) is a derivative work based on the original [pitetow/dsh-notify-on-complete](https://github.com/pitetow/dsh-notify-on-complete) by [Luozy](https://github.com/pitetow), under the MIT license. Original copyright and license are retained. Local additions: settings-panel integration, per-event sounds, and quiet hours. ｜ 本仓库基于原作者 Luozy 的上游项目修改而来（MIT），保留原始版权与许可；本地新增：设置面板接入、按事件区分提示音、勿扰时段。
+
 - **Zero runtime dependencies**: no `dsh` internal packages, no `ctx.shell`. Notifications are fired via `child_process.spawn` as a detached child process — **non-blocking and unaffected by the harness exit path**.
 - **Cross-platform**: the notifier command is picked from `process.platform` (macOS `osascript` / Linux `notify-send` → `kdialog` / Windows PowerShell). Unsupported platforms are skipped at load with a warning, never throwing per-event.
 - **System sound**: macOS system sound (`sound name "Glass"`), Windows .NET `SystemSounds`, Linux `canberra-gtk-play` (falls back to `paplay`); disable with `sound: false`.

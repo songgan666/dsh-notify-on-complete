@@ -8,6 +8,8 @@ DeepSeek Harness 插件：每次 dsh 运行结束时向操作系统发送桌面�
 
 > 作者：[Luozy](https://github.com/pitetow) · 协议：[MIT](LICENSE)
 
+> **来源与声明**：本仓库（[songgan666/dsh-notify-on-complete](https://github.com/songgan666/dsh-notify-on-complete)）基于原作者 [Luozy](https://github.com/pitetow) 的上游项目 [pitetow/dsh-notify-on-complete](https://github.com/pitetow/dsh-notify-on-complete)（MIT）修改而来，保留原始版权与许可。本地新增：设置面板接入、按事件区分提示音、勿扰时段。
+
 - 零运行时依赖：不依赖 dsh 内部包，也不依赖 `ctx.shell` 服务，通知用 `child_process.spawn` 以 detached 子进程发出，**不阻塞、也不被 harness 退出流程影响**。
 - 跨平台：按 `process.platform` 自动选择通知命令（macOS `osascript` / Linux `notify-send`→`kdialog` / Windows PowerShell）。不支持的平台加载时跳过并打警告，不会在每个事件里抛错。
 - 通知带系统提示音：macOS 用系统默认提示音（`sound name "Glass"`）、Windows 用 .NET SystemSounds、Linux 用 `canberra-gtk-play`（缺失时回退 `paplay`）；可用 `sound: false` 关闭。
