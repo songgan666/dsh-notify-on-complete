@@ -2,16 +2,50 @@
  * Copyright (c) 2026 Luozy
  * SPDX-License-Identifier: MIT
  */
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { createNotifyApiHandler } from './api.js'
 import { blockedBody, buildBody, buildCommands, buildSoundCommands, isSupportedPlatform, resolveSoundName, resultText, soundKeyFor, spawnNotify } from './notify.js'
 import { isInQuietHours } from './quiet-hours.js'
 import { BlockedNotifier, RunEndNotifier } from './notifier.js'
-import { installNotifySettings } from './settings.js'
+import { Config, installNotifySettings } from './settings.js'
 import type { AgentStatusPayload, NotifyConfig, Session, SessionEvent } from './types.js'
 
+/** The Loader reads this export to derive the entry's editable config schema. */
+export { Config }
+
 export const name = 'dsh-notify-on-complete'
+
+/** A live cosmokit volatile reference, as handed over for a `.volatile()` field. */
+interface VolatileRef<T> {
+  get(): T
+}
+
+/**
+ * Unwrap one resolved config value. A `.volatile()` field is handed over as a
+ * live cosmokit `Volatile` reference (`{ get() }`) rather than a raw value, so
+ * reading it directly yields an object — every consumer below needs the plain
+ * value instead. Non-volatile values pass through untouched.
+ * @param value - the raw config value.
+ * @returns the plain value.
+ */
+function unwrap(value: unknown): unknown {
+  return value !== null && typeof value === 'object' && typeof (value as VolatileRef<unknown>).get === 'function'
+    ? (value as VolatileRef<unknown>).get()
+    : value
+}
+
+/**
+ * Plain snapshot of the resolved config with every volatile reference
+ * unwrapped. Used for validation and as the initial authoritative value;
+ * {@link installNotifySettings} replaces it with the settings document's value.
+ * @param config - the resolved entry config.
+ * @returns the plain config.
+ */
+function snapshot(config: Record<string, unknown>): NotifyConfig {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(config ?? {})) out[key] = unwrap(value)
+  return out as NotifyConfig
+}
 
 /**
  * Notify the OS when a root-session run ends. Watches `agent/status` for the
@@ -26,32 +60,38 @@ export const name = 'dsh-notify-on-complete'
  * throwing inside event listeners. Blocking interactions (questions and
  * approvals) during a session also fire an immediate notification.
  * @param ctx - the plugin context.
- * @param config - optional { enabled?, title?, sound?, sounds?, quietHours?, onBlocked?, onQuestion?, onApproval? }.
+ * @param config - the resolved entry config, still holding volatile references.
  */
-export function apply(ctx: Context, config: NotifyConfig = {}): void {
-  // Entry-config validation stays fail-loud for profiles without a settings
-  // service; the settings panel validates its own writes via the schema.
-  if (config.enabled !== undefined && typeof config.enabled !== 'boolean') {
-    throw new Error(`dsh-notify-on-complete: config.enabled must be a boolean, got ${typeof config.enabled}`)
+export function apply(ctx: Context, config: Record<string, unknown> = {}): void {
+  // Volatile fields arrive as live references, so validate and read the
+  // unwrapped snapshot — a `Volatile` object is not a boolean.
+  let current: NotifyConfig = snapshot(config)
+  if (current.enabled !== undefined && typeof current.enabled !== 'boolean') {
+    throw new Error(`dsh-notify-on-complete: config.enabled must be a boolean, got ${typeof current.enabled}`)
   }
-  if (config.title !== undefined && typeof config.title !== 'string') {
-    throw new Error(`dsh-notify-on-complete: config.title must be a string, got ${typeof config.title}`)
+  if (current.title !== undefined && typeof current.title !== 'string') {
+    throw new Error(`dsh-notify-on-complete: config.title must be a string, got ${typeof current.title}`)
   }
-  if (config.sound !== undefined && typeof config.sound !== 'boolean') {
-    throw new Error(`dsh-notify-on-complete: config.sound must be a boolean, got ${typeof config.sound}`)
+  if (current.sound !== undefined && typeof current.sound !== 'boolean') {
+    throw new Error(`dsh-notify-on-complete: config.sound must be a boolean, got ${typeof current.sound}`)
   }
   for (const key of ['onBlocked', 'onQuestion', 'onApproval'] as const) {
-    if (config[key] !== undefined && typeof config[key] !== 'boolean') {
-      throw new Error(`dsh-notify-on-complete: config.${key} must be a boolean, got ${typeof config[key]}`)
+    if (current[key] !== undefined && typeof current[key] !== 'boolean') {
+      throw new Error(`dsh-notify-on-complete: config.${key} must be a boolean, got ${typeof current[key]}`)
     }
   }
-  if (config.quietHours !== undefined && (!Array.isArray(config.quietHours) || !config.quietHours.every((range) => typeof range === 'string'))) {
-    throw new Error(`dsh-notify-on-complete: config.quietHours must be an array of strings, got ${typeof config.quietHours}`)
+  if (current.quietHours !== undefined && (!Array.isArray(current.quietHours) || !current.quietHours.every((range) => typeof range === 'string'))) {
+    throw new Error(`dsh-notify-on-complete: config.quietHours must be an array of strings, got ${typeof current.quietHours}`)
   }
 
-  // The authoritative value: settings panel user layer > entry config > defaults.
-  let current: NotifyConfig = config
-  installNotifySettings(ctx, config, (value) => { current = value })
+  // Settings wiring is best-effort: a settings-service problem must never stop
+  // the notifications themselves, so it is isolated here rather than left to
+  // abort the whole apply.
+  try {
+    installNotifySettings(ctx, current, (value) => { current = value })
+  } catch (error) {
+    ctx.logger?.warn?.(`dsh-notify-on-complete: settings wiring failed — ${(error as Error)?.message ?? String(error)}`)
+  }
 
   // The browser settings card reads and writes through this route: the
   // harness's settings API serves only an explicit allowlist to the web
@@ -60,16 +100,18 @@ export function apply(ctx: Context, config: NotifyConfig = {}): void {
   // the service rather than reading it at apply time; CLI one-shot runs never
   // satisfy the injection and the route simply never registers.
   ctx.inject(['webServer'], (sctx) => {
-    const webServer = sctx.get('webServer') as { register(route: {
-      kind: 'prefix'
-      path: string
-      handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
-    }): () => void }
+    const webServer = sctx.get('webServer') as {
+      register(route: {
+        kind: 'prefix'
+        path: string
+        handler: (req: unknown, res: unknown) => Promise<void>
+      }): () => void
+    }
     sctx.effect(
       () => webServer.register({
         kind: 'prefix',
         path: '/notify-on-complete/api',
-        handler: createNotifyApiHandler(ctx),
+        handler: createNotifyApiHandler(ctx) as unknown as (req: unknown, res: unknown) => Promise<void>,
       }),
       'dsh-notify-on-complete: settings api route',
     )

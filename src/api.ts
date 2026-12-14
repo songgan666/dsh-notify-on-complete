@@ -8,19 +8,18 @@
  * Served by the plugin's own `webServer` prefix route (`/notify-on-complete/api`).
  * The harness's settings API exposes only an explicit allowlist of namespaces
  * to the browser (`settings-not-exposed` otherwise), so the card reads and
- * writes through this route instead: GET resolves the plugin's registered
- * namespace in-process (where it is always visible), POST applies set/unset
- * ops through the settings provider's mutate path, which persists to the
- * settings document and re-reads live.
+ * writes through this route instead: GET resolves the plugin's entry in-process
+ * (where it is always visible), POST applies set/unset ops through the settings
+ * service's mutate path, which persists to the profile patch and re-reads live.
  * @module dsh-notify-on-complete/api
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import { settingsNamespace, type SettingsNamespace, type SettingsPathOp, type SettingsProvider } from '@deepseek-ai/dsh-settings'
+import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 
-/** The settings namespace the card edits (spelled here, mirror of settings.ts). */
-export const NOTIFY_NS: SettingsNamespace = settingsNamespace('notify-on-complete')
+/** The profile entry id the card edits (mirror of settings.ts). */
+export const NOTIFY_NS = 'notify-on-complete'
 
 /** The config section the API serves. */
 export interface NotifyApiConfig {
@@ -38,6 +37,22 @@ export interface NotifyApiConfig {
 export interface NotifyApiWrite {
   set?: Record<string, unknown>
   unset?: string[]
+}
+
+/**
+ * The slice of the 0.1.7 settings service this route uses. Spelled structurally
+ * so the plugin neither imports the unpublished host package nor depends on its
+ * private type surface.
+ */
+interface SettingsFormsLike {
+  describe(options?: { redactSecrets?: boolean }): Array<{
+    ns: string
+    value: unknown
+    base?: unknown
+    user?: unknown
+  }>
+  mutate(ns: string, ops: readonly SettingsPathOp[], expectedRevision?: number): Promise<void>
+  readonly writable: boolean
 }
 
 /** Send one JSON response with the given status. */
@@ -60,8 +75,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 /** Resolve the settings service at call time (the web profile mounts it; CLI runs skip the route). */
-function settingsOf(ctx: Context): SettingsProvider | undefined {
-  return ctx.get('settings') as SettingsProvider | undefined
+function settingsOf(ctx: Context): SettingsFormsLike | undefined {
+  return ctx.get('settings') as SettingsFormsLike | undefined
 }
 
 /**
@@ -93,7 +108,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, ctx: Context)
     const descriptor = settings.describe({ redactSecrets: true })
       .find((entry) => String(entry.ns) === NOTIFY_NS)
     if (descriptor === undefined) {
-      respond(res, 404, { error: `settings namespace "${NOTIFY_NS}" is not registered` })
+      respond(res, 404, { error: `settings entry "${NOTIFY_NS}" is not registered` })
       return
     }
     const config: NotifyApiConfig = {

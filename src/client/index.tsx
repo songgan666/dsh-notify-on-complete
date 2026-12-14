@@ -33,7 +33,7 @@ interface SlotsService {
   inject(key: string, callback: () => () => void): () => void
   register(options: {
     name: string
-    id?: string
+    key?: string
     order?: number
     label?: string | (() => string)
     inject?: () => unknown
@@ -75,7 +75,7 @@ export function apply(ctx: ClientContext): void {
   void store.load()
   ctx.effect(
     () => slots.inject('settings.plugin.item', () => slots.register(
-      { name: 'settings.plugin.item', id: 'notify-on-complete', order: 30, inject: () => controller.inject() },
+      { name: 'settings.plugin.item', key: 'notify-on-complete', order: 30, inject: () => controller.inject() },
       (props) => createElement(NotifyCard, props as NotifyCardProps),
     )),
     'dsh-notify-on-complete: settings card',
