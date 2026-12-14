@@ -377,20 +377,42 @@ describe('apply', () => {
   })
 
   describe('with the settings service attached', () => {
-    /** Make `ctx.inject` fire its callback synchronously with a fake settings scope. */
-    function attachSettings(ctx: MockCtx, scope: { get: () => NotifyConfig; watch: ReturnType<typeof vi.fn> }): void {
+    /**
+     * Make `ctx.inject` fire its callback synchronously with a fake settings
+     * service exposing the 0.1.7+ API (`configure` / `describe` /
+     * `settings/document-updated`). `scope.get()` is the committed value the
+     * fake `describe` reports; the returned `fireUpdate()` simulates a commit.
+     */
+    function attachSettings(ctx: MockCtx, scope: { get: () => NotifyConfig }): { fireUpdate: () => void } {
+      const updateListeners: Array<(ns: unknown) => void> = []
       ctx.inject = vi.fn((services: unknown, cb: (sctx: {
-        settings: { register: () => unknown }
+        settings: {
+          configure: () => () => void
+          describe: () => Array<{ ns: string; value: unknown }>
+        }
         effect: () => () => unknown
         get: (name: string) => unknown
+        on: (name: string, listener: (ns: unknown) => void) => () => void
       }) => void) => {
         cb({
-          settings: { register: () => scope },
+          settings: {
+            configure: () => () => undefined,
+            describe: () => [{ ns: 'notify-on-complete', value: scope.get() }],
+          },
           effect: () => () => {},
           // No webServer in unit tests: the settings API route is skipped.
           get: () => undefined,
+          on: (name: string, listener: (ns: unknown) => void) => {
+            if (name === 'settings/document-updated') updateListeners.push(listener)
+            return () => undefined
+          },
         })
       }) as never
+      return {
+        fireUpdate: () => {
+          for (const listener of updateListeners) listener('notify-on-complete')
+        },
+      }
     }
 
     function panelValue(title: string): NotifyConfig {
@@ -400,7 +422,7 @@ describe('apply', () => {
     it('uses the settings panel value when the settings service attaches', () => {
       setPlatform('darwin')
       const ctx = mockCtx()
-      const scope = { get: () => panelValue('Panel Title'), watch: vi.fn() }
+      const scope = { get: () => panelValue('Panel Title') }
       attachSettings(ctx, scope)
       apply(ctx, { title: 'Entry Title' })
       ctx.emit('session/event', ...rootTurnEnd('completed'))
@@ -412,16 +434,16 @@ describe('apply', () => {
       setPlatform('darwin')
       const ctx = mockCtx()
       let panel = panelValue('Panel Title')
-      const scope = { get: () => panel, watch: vi.fn() }
-      attachSettings(ctx, scope)
+      const scope = { get: () => panel }
+      const handle = attachSettings(ctx, scope)
       apply(ctx, { title: 'Entry Title' })
       ctx.emit('session/event', ...rootTurnEnd('completed'))
       ctx.emit('agent/status', ...idleRoot())
       expect(mockedSpawn.mock.calls[0]![1]!.join(' ')).toContain('with title "Panel Title"')
-      // The panel commits a change: the scope's watch callback is the hook the
-      // plugin re-reads its source through.
+      // The panel commits a change: the settings service emits
+      // `settings/document-updated`, the hook the plugin re-reads through.
       panel = panelValue('Changed Title')
-      scope.watch.mock.calls[0]![0]()
+      handle.fireUpdate()
       ctx.emit('session/event', ...rootTurnEnd('completed'))
       ctx.emit('agent/status', ...idleRoot())
       expect(mockedSpawn.mock.calls[1]![1]!.join(' ')).toContain('with title "Changed Title"')

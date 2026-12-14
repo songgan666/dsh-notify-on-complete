@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { spawn } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
 import type { SessionEvent } from './types.js'
 
 /** A notification command: executable + argv, spawned without a shell. */
@@ -135,7 +134,7 @@ export function buildCommands(platform: NodeJS.Platform, title: string, body: st
       const soundPrefix = withSound ? `[System.Media.SystemSounds]::${windowsSound}.Play(); ` : ''
       return [{
         command: 'powershell',
-        args: ['-NoProfile', '-Command', `${soundPrefix}$ws = New-Object -ComObject WScript.Shell; $ws.Popup('${escapePowerShell(body)}', 0, '${escapePowerShell(title)}', 64)`],
+        args: ['-NoProfile', '-Command', `${soundPrefix}$ws = New-Object -ComObject WScript.Shell; $ws.Popup('${escapePowerShell(body)}', 5, '${escapePowerShell(title)}', 64)`],
       }]
     }
     default:
@@ -183,32 +182,12 @@ export function buildSoundCommands(platform: NodeJS.Platform, soundName = 'Glass
  * @param commands - ordered candidate commands from {@link buildCommands}.
  * @returns the spawned child, or undefined when no candidate remains.
  */
-function dbg(message: string): void {
-  try {
-    appendFileSync('C:\\Users\\cry81\\Desktop\\harness\\.notify-debug.log', `${new Date().toISOString()} ${message}\n`)
-  } catch {
-    // diagnostic only
-  }
-}
-
 export function spawnNotify(commands: NotifyCommand[]): ReturnType<typeof spawn> | undefined {
   const [first, ...rest] = commands
   if (!first) return undefined
-  const t0 = Date.now()
-  dbg(`spawnNotify: command=${first.command}`)
-  // `detached: true` on Windows lands the child in a context where
-  // WScript.Shell.Popup cannot show a dialog and returns immediately, so detach
-  // only on macOS/Linux — there the notification must outlive a one-shot CLI run.
-  const child = spawn(first.command, first.args, {
-    detached: process.platform !== 'win32',
-    stdio: 'ignore',
-  })
+  const child = spawn(first.command, first.args, { detached: true, stdio: 'ignore' })
   child.once('error', (error: NodeJS.ErrnoException) => {
-    dbg(`spawnNotify: error code=${String(error?.code)} msg=${String(error?.message)}`)
     if (error.code === 'ENOENT' && rest.length > 0) spawnNotify(rest)
-  })
-  child.once('exit', (code, signal) => {
-    dbg(`spawnNotify: exit code=${String(code)} signal=${String(signal)} ms=${Date.now() - t0}`)
   })
   child.unref()
   return child
